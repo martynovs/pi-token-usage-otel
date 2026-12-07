@@ -12,7 +12,7 @@ pi install npm:@martynovs/pi-token-usage-otel
 
 ## Configure
 
-It reads the standard OpenTelemetry variables and does nothing unless an endpoint is set:
+It reads two of the standard OpenTelemetry variables, and does nothing unless an endpoint is set. It ignores the others (`OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_SDK_DISABLED`), so an `OTEL_EXPORTER_OTLP_ENDPOINT` that is already set for other tools receives the model names and token counts of every Pi run, without headers, as JSON:
 
 | variable | meaning |
 |---|---|

@@ -9,7 +9,7 @@ import extension from "../src/index.mjs";
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A receiver that keeps what is posted to it. */
-async function receiver() {
+async function receiver(t) {
   const posts = [];
   const server = http.createServer((request, response) => {
     let text = "";
@@ -20,7 +20,8 @@ async function receiver() {
     });
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return { posts, url: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
+  t.after(() => server.close());
+  return { posts, url: `http://127.0.0.1:${server.address().port}` };
 }
 
 /** The part of Pi an extension is given: its handlers, and the event bus when `events` is true. */
@@ -50,7 +51,7 @@ function load(stand, environment) {
   }
 }
 
-const exporting = (url, attributes = "jidoka.worker=w1") => ({
+const exporting = (url, attributes = "run.id=w1") => ({
   OTEL_EXPORTER_OTLP_ENDPOINT: url,
   OTEL_RESOURCE_ATTRIBUTES: attributes,
 });
@@ -70,23 +71,22 @@ async function posts(receiving, count) {
 
 test("it does nothing without an endpoint", () => {
   const stand = pi();
-  load(stand, { OTEL_EXPORTER_OTLP_ENDPOINT: undefined, OTEL_RESOURCE_ATTRIBUTES: "jidoka.worker=w1" });
+  load(stand, { OTEL_EXPORTER_OTLP_ENDPOINT: undefined, OTEL_RESOURCE_ATTRIBUTES: "run.id=w1" });
   assert.deepEqual(Object.keys(stand.handlers), []);
   assert.deepEqual(Object.keys(stand.channels), []);
 });
 
-test("a model call is posted as an api_request log, with the resource attributes of the environment", async () => {
-  const receiving = await receiver();
+test("a model call is posted as an api_request log, with the resource attributes of the environment", async (t) => {
+  const receiving = await receiver(t);
   const stand = pi();
-  load(stand, exporting(receiving.url, "jidoka.worker=w1, service.name = pi ,malformed,=x"));
+  load(stand, exporting(receiving.url, "run.id=w1, service.name = pi ,malformed,=x"));
   stand.handlers.message_end({ message: call() });
   const [post] = await posts(receiving, 1);
-  receiving.close();
 
   assert.equal(post.url, "/v1/logs");
   assert.equal(post.type, "application/json");
   const resource = Object.fromEntries(post.body.resourceLogs[0].resource.attributes.map((a) => [a.key, a.value.stringValue]));
-  assert.deepEqual(resource, { "jidoka.worker": "w1", "service.name": "pi" });
+  assert.deepEqual(resource, { "run.id": "w1", "service.name": "pi" });
   assert.deepEqual(attributes(record(post)), {
     "event.name": "api_request",
     model: "gpt-6.2-sol",
@@ -97,24 +97,22 @@ test("a model call is posted as an api_request log, with the resource attributes
   });
 });
 
-test("an endpoint with a trailing slash is posted to once, at /v1/logs", async () => {
-  const receiving = await receiver();
+test("an endpoint with a trailing slash is posted to once, at /v1/logs", async (t) => {
+  const receiving = await receiver(t);
   const stand = pi();
   load(stand, exporting(`${receiving.url}/`, ""));
   stand.handlers.message_end({ message: call() });
   const [post] = await posts(receiving, 1);
-  receiving.close();
   assert.equal(post.url, "/v1/logs");
   assert.deepEqual(post.body.resourceLogs[0].resource.attributes, []);
 });
 
-test("counts are whole, never negative, and none that Pi did not say is none", async () => {
-  const receiving = await receiver();
+test("counts are whole, never negative, and none that Pi did not say is none", async (t) => {
+  const receiving = await receiver(t);
   const stand = pi();
   load(stand, exporting(receiving.url));
   stand.handlers.message_end({ message: call({ input: 10.6, output: -3, cacheRead: undefined, cacheWrite: 7 }) });
   const [post] = await posts(receiving, 1);
-  receiving.close();
   const sent = attributes(record(post));
   assert.deepEqual(
     [sent.input_tokens, sent.output_tokens, sent.cache_read_tokens, sent.cache_creation_tokens],
@@ -122,8 +120,8 @@ test("counts are whole, never negative, and none that Pi did not say is none", a
   );
 });
 
-test("only an assistant message with usage is a model call", async () => {
-  const receiving = await receiver();
+test("only an assistant message with usage is a model call", async (t) => {
+  const receiving = await receiver(t);
   const stand = pi();
   load(stand, exporting(receiving.url));
   stand.handlers.message_end({ message: { role: "user", content: "hi" } });
@@ -132,11 +130,10 @@ test("only an assistant message with usage is a model call", async () => {
   stand.handlers.message_end({});
   await pause(200);
   assert.equal(receiving.posts.length, 0);
-  receiving.close();
 });
 
-test("a subagent's model call arrives on the event bus and is counted; a change of it is not a call", async () => {
-  const receiving = await receiver();
+test("a subagent's model call arrives on the event bus and is counted; a change of it is not a call", async (t) => {
+  const receiving = await receiver(t);
   const stand = pi();
   load(stand, exporting(receiving.url));
   const child = { id: "c1", generation: 1 };
@@ -146,22 +143,20 @@ test("a subagent's model call arrives on the event bus and is counted; a change 
   stand.channels["delegation:registry"]({ type: "sdk", child, event: { type: "message_end", message: { role: "user" } } });
   stand.channels["delegation:registry"](undefined);
   const found = await posts(receiving, 1);
-  receiving.close();
   assert.equal(found.length, 1);
   assert.equal(attributes(record(found[0])).input_tokens, "1915");
 });
 
-test("a Pi with no event bus still counts its own calls", async () => {
-  const receiving = await receiver();
+test("a Pi with no event bus still counts its own calls", async (t) => {
+  const receiving = await receiver(t);
   const stand = pi(false);
   load(stand, exporting(receiving.url));
   assert.deepEqual(Object.keys(stand.handlers), ["message_end"]);
   stand.handlers.message_end({ message: call() });
   assert.equal((await posts(receiving, 1)).length, 1);
-  receiving.close();
 });
 
-test("an endpoint that is not there costs the agent nothing", async () => {
+test("an endpoint that is not there costs the agent nothing", async (t) => {
   const stand = pi();
   load(stand, exporting("http://127.0.0.1:1"));
   assert.doesNotThrow(() => stand.handlers.message_end({ message: call() }));
