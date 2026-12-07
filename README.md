@@ -17,7 +17,7 @@ It reads two of the standard OpenTelemetry variables, and does nothing unless an
 | variable | meaning |
 |---|---|
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | The base URL of the receiver. Records go to `<endpoint>/v1/logs`. Without it the extension is inert. |
-| `OTEL_RESOURCE_ATTRIBUTES` | `key=value,key=value`: the resource attributes of every record, to tell runs apart (a worker, an issue). |
+| `OTEL_RESOURCE_ATTRIBUTES` | `key=value,key=value`: the resource attributes of every record, to tell runs apart (a worker, an issue). Values are percent-decoded, as in the OpenTelemetry SDKs. |
 
 ```sh
 OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 \
@@ -32,7 +32,7 @@ For each assistant message Pi ends that has usage, one request to `<endpoint>/v1
 | attribute | from |
 |---|---|
 | `event.name` | `api_request` |
-| `model` | the message's `model` |
+| `model` | the message's `model`, or `unknown` when it names none |
 | `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_creation_tokens` | `usage.input`, `usage.output`, `usage.cacheRead`, `usage.cacheWrite`, as whole numbers of at least 0, sent as text integers as OTLP's JSON mapping says |
 
 The counts follow Pi: the cache counts are apart from the input count.

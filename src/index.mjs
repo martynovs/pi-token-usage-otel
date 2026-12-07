@@ -6,9 +6,17 @@
 export default function (pi) {
   const endpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
   if (!endpoint) return;
+  // The values are percent-encoded, as in every OpenTelemetry SDK: one that is not valid is taken as it is.
+  const decode = (text) => {
+    try {
+      return decodeURIComponent(text);
+    } catch {
+      return text;
+    }
+  };
   const resource = (process.env.OTEL_RESOURCE_ATTRIBUTES ?? "").split(",").flatMap((pair) => {
     const at = pair.indexOf("=");
-    return at > 0 ? [{ key: pair.slice(0, at).trim(), value: { stringValue: pair.slice(at + 1).trim() } }] : [];
+    return at > 0 ? [{ key: decode(pair.slice(0, at).trim()), value: { stringValue: decode(pair.slice(at + 1).trim()) } }] : [];
   });
   const count = (key, value) => ({ key, value: { intValue: String(Math.max(0, Math.round(value ?? 0))) } });
   const send = (message) => {
@@ -16,7 +24,7 @@ export default function (pi) {
     const usage = message.usage;
     const record = { attributes: [
       { key: "event.name", value: { stringValue: "api_request" } },
-      { key: "model", value: { stringValue: String(message.model) } },
+      { key: "model", value: { stringValue: String(message.model ?? "unknown") } },
       count("input_tokens", usage.input),
       count("output_tokens", usage.output),
       count("cache_read_tokens", usage.cacheRead),

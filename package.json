@@ -1,6 +1,6 @@
 {
   "name": "@martynovs/pi-token-usage-otel",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A Pi extension that posts the token usage of each model call, subagents included, to an OpenTelemetry endpoint as OTLP/HTTP JSON logs.",
   "keywords": ["pi-package", "pi-extension", "opentelemetry", "otel", "tokens", "usage"],
   "license": "MIT",

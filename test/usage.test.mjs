@@ -97,6 +97,25 @@ test("a model call is posted as an api_request log, with the resource attributes
   });
 });
 
+test("resource attribute values are percent-decoded, and one that is not valid is kept as it is", async (t) => {
+  const receiving = await receiver(t);
+  const stand = pi();
+  load(stand, exporting(receiving.url, "team=a%2Cb%3Dc,path=%E0%A4%A,run.id=w%201"));
+  stand.handlers.message_end({ message: call() });
+  const [post] = await posts(receiving, 1);
+  const resource = Object.fromEntries(post.body.resourceLogs[0].resource.attributes.map((a) => [a.key, a.value.stringValue]));
+  assert.deepEqual(resource, { team: "a,b=c", path: "%E0%A4%A", "run.id": "w 1" });
+});
+
+test("a message that names no model is still counted, under the model unknown", async (t) => {
+  const receiving = await receiver(t);
+  const stand = pi();
+  load(stand, exporting(receiving.url));
+  stand.handlers.message_end({ message: { ...call(), model: undefined } });
+  const [post] = await posts(receiving, 1);
+  assert.equal(attributes(record(post)).model, "unknown");
+});
+
 test("an endpoint with a trailing slash is posted to once, at /v1/logs", async (t) => {
   const receiving = await receiver(t);
   const stand = pi();
